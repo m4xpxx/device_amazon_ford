@@ -1,17 +1,44 @@
-# mount point   fstype    device    [device2]
+# TWRP fstab for the Fire 7 2017 (austin).
+#
+# This is the file TWRP 9.0 for austin ships (R0rt1z2/twrp_device_amazon_austin,
+# recovery/root/etc/recovery.fstab), which is known to boot on the hardware,
+# plus the "/sdcard" handling this tree's recovery build needs. It is
+# deliberately not ford's file: ford's lists LOGO, and it has no /data
+# footer/metadata handling for austin's stock layout.
+#
+# There is no "vendor" line: a stock austin has no vendor partition, and TWRP
+# fails its startup checks on a by-name entry that does not exist. Flash
+# austin-repartition-treble-<date>.zip (see repartition/) before a LineageOS
+# 18.1 build, which turns p14 into vendor.
 
-/dev/block/platform/mtk-msdc.0/by-name/boot     /boot       emmc      defaults        defaults
-/dev/block/platform/mtk-msdc.0/by-name/UBOOT    /UBOOT      emmc      defaults        defaults
-/dev/block/platform/mtk-msdc.0/by-name/TEE1     /TEE1       emmc      defaults        defaults
-/dev/block/platform/mtk-msdc.0/by-name/TEE2     /TEE2       emmc      defaults        defaults
-/dev/block/platform/mtk-msdc.0/by-name/cache    /cache      ext4      defaults        defaults
-/dev/block/platform/mtk-msdc.0/by-name/userdata /data       ext4      defaults        defaults,length=-16385
-/dev/block/platform/mtk-msdc.0/by-name/MISC     /misc       emmc      defaults        defaults
-/dev/block/platform/mtk-msdc.0/by-name/recovery /recovery   emmc      defaults        defaults
-/dev/block/platform/mtk-msdc.0/by-name/LOGO     /logo       emmc      defaults        defaults
-/dev/block/platform/mtk-msdc.0/by-name/EXPDB    /expdb      emmc      defaults        defaults
-/dev/block/platform/mtk-msdc.0/by-name/DKB      /dkb        emmc      defaults        defaults
-/dev/block/platform/mtk-msdc.0/by-name/KB       /kb         emmc      defaults        defaults
-/dev/block/mmcblk0boot0                         /boot0      emmc      defaults        defaults
-/dev/block/platform/mtk-msdc.0/by-name/system   /system     ext4      defaults        defaults
-/dev/block/platform/mtk-msdc.0/by-name/vendor   /vendor     ext4      defaults        defaults
+# Preloader
+/dev/block/mmcblk0boot0                               /boot0             emmc    defaults    defaults
+
+# Bootloader
+/dev/block/platform/mtk-msdc.0/by-name/UBOOT          /UBOOT             emmc    defaults    defaults
+
+# Trusted Execution Environment
+/dev/block/platform/mtk-msdc.0/by-name/TEE1           /TEE1              emmc    defaults    defaults
+/dev/block/platform/mtk-msdc.0/by-name/TEE2           /TEE2              emmc    defaults    defaults
+
+# Keybox
+/dev/block/platform/mtk-msdc.0/by-name/DKB            /DKB               emmc    defaults    defaults
+/dev/block/platform/mtk-msdc.0/by-name/KB             /KB                emmc    defaults    defaults
+
+# Kernel
+/dev/block/platform/mtk-msdc.0/by-name/boot           /boot              emmc    defaults    defaults
+/dev/block/platform/mtk-msdc.0/by-name/recovery       /recovery          emmc    defaults    defaults
+
+# Filesystems
+/dev/block/platform/mtk-msdc.0/by-name/system         /system            ext4    ro       wait
+/dev/block/platform/mtk-msdc.0/by-name/userdata       /data              ext4    noatime,nosuid,nodev,noauto_da_alloc,discard	wait,check
+/dev/block/platform/mtk-msdc.0/by-name/cache          /cache             ext4    noatime,nosuid,nodev,noauto_da_alloc,discard	wait,check
+
+# Bootloader Message
+/dev/block/platform/mtk-msdc.0/by-name/MISC           /misc              emmc    defaults defaults
+/dev/block/platform/mtk-msdc.0/by-name/LOGO           /logo              emmc    defaults defaults
+/dev/block/platform/mtk-msdc.0/by-name/EXPDB          /EXPDB             emmc    defaults defaults
+
+# External Storages
+/devices/soc/11240000.mmc/mmc_host/mmc*               auto               auto    defaults    voldmanaged=sdcard1:auto,encryptable=userdata
+/devices/platform/mt_usb*                             auto               auto    defaults    voldmanaged=usbotg:auto

@@ -2,13 +2,14 @@
 TARGET_KERNEL_CONFIG := austin_defconfig
 # austin_defconfig is Amazon's GPL drop for this tablet and was never brought up
 # for Android 11. This fragment adds what Bionic, ART, netd, vold and SELinux
-# need (binderfs, memfd_create for the JIT, namespaces, seccomp), turns off
-# SDCARD_FS (it hides /dev/block from vold) and selects CONFIG_AUSTIN_PROJECT,
-# the austin hardware support in this kernel's shared ford/ board directory.
+# need (binder devices, namespaces, seccomp, sdcardfs for emulated storage) and
+# selects CONFIG_AUSTIN_PROJECT, the austin hardware support in this kernel's
+# shared ford/ board directory.
 # device.mk writes it into the kernel tree as
 # arch/arm/configs/austin_L18.config.bugfix, which build/tasks/kernel.mk
-# merges after austin_defconfig (it deletes the file after reading it, hence
-# the .bugfix suffix).
+# merges on top of austin_defconfig. The name must differ from austin_defconfig
+# so the two are never confused; kernel.mk keeps the file (it does not delete
+# it), so a second build reuses it.
 TARGET_KERNEL_ADDITIONAL_CONFIG := android-18.1.config
 BOARD_KERNEL_CONFIG_SRC := arch/arm/configs/austin_L18.config.bugfix
 BOARD_KERNEL_CMDLINE := androidboot.selinux=permissive
@@ -17,6 +18,8 @@ BOARD_KERNEL_CMDLINE := androidboot.selinux=permissive
 -include device/amazon/mt8127-common/BoardConfigCommon.mk
 
 # inherit from the proprietary version
+# (the austin-only blobs are in device/amazon/austin/proprietary and need no
+# board config; see austin-vendor.mk)
 -include vendor/amazon/mt8127-common/BoardConfigVendor.mk
 
 # Device properties go to /vendor/build.prop (a GSI replaces /system/build.prop)
