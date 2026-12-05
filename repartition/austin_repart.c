@@ -44,26 +44,32 @@
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
-#include <time.h>
 #include <unistd.h>
 
 #define SECTOR 512ull
 #define MIB_SEC (1024ull * 1024ull / SECTOR)   /* sectors in one MiB */
-#define MIB_B  (1024ull * 1024ull)            /* bytes in one MiB */
 #define GPT_ENTRIES 128
 #define GPT_ENTRY_SIZE 128
 #define GPT_ENTRY_SECTORS ((GPT_ENTRIES * GPT_ENTRY_SIZE) / SECTOR)
 
 /*
  * ---------------------------------------------------------------------------
- * Fire 7 2017 (austin) partition sizes.
+ * Partition sizes. All values are sector counts.
  *
- * These are the stock Fire OS sizes from the austin image build
- * (system 1200 MiB, cache 250 MiB, userdata the rest) and the treble sizes
- * this device tree for L18.1 uses. Verify them with "austin_repart status"
- * on an austin before flashing a repartition zip; adjust here if the
- * hardware disagrees, and update RECOVERY_FSTAB_VERSION-style notes in the
- * device README in the same change.
+ * Reading the table (status, and finding the current layout) never uses
+ * these: the layout is recognised from the partition names and the order of
+ * p11-p14, so a stock austin with sizes different from the ones below is still
+ * recognised and reported correctly. "status" prints the real numbers, so a
+ * unit whose factory split is not 1200/250 is not a problem.
+ *
+ * The defines are used when *writing* a table:
+ *   - TREBLE_* is the layout this L18.1 tree needs (system 2048 MiB, vendor
+ *     256 MiB, cache 128 MiB, both also set in
+ *     device/amazon/mt8127-common/BoardConfigCommon.mk).
+ *   - STOCK_* is what "austin_repart stock" writes when going back to a Fire
+ *     OS style layout. 1200/250 is ford's factory split, the closest known
+ *     reference for austin; check "austin_repart status" before converting a
+ *     stock austin and put the real numbers here if they differ.
  * ---------------------------------------------------------------------------
  */
 #define AUSTIN_STOCK_SYSTEM (1200ull * MIB_SEC)
@@ -73,8 +79,6 @@
 #define AUSTIN_TREBLE_CACHE (128ull * MIB_SEC)
 /* never leave as much as 1 GiB of userdata: 8 GiB and 16 GiB units both fit */
 #define AUSTIN_MIN_USERDATA_MIB 1024ull
-/* largest eMMC an austin shipped with, 16 GB units report ~14.5 GiB usable */
-#define AUSTIN_MAX_SECTORS (16ull * 1024 * 1024 * 1024 / SECTOR)
 /*
  * p1-p10 are IDENTICAL on ford and austin (same MT8127 layout, verified against
  * the ford_repart table in device/amazon/mt8127-common). Only p11-p14 differ.
@@ -199,6 +203,12 @@ static int load(struct disk *d) {
         d->sectors = bytes / SECTOR;
     } else
 #endif
+        /* off_t has to be 64 bit here, or a >4 GiB image would be truncated.
+         * Some libcs (musl) already have a 64-bit off_t on 32-bit targets;
+         * bionic only does with _FILE_OFFSET_BITS=64, which Android.bp and the
+         * prebuilt instructions pass. This static assert makes a build without
+         * it fail instead of shipping a binary that cannot see the whole disk. */
+        _Static_assert(sizeof(off_t) >= 8, "off_t must be 64 bit: build with -D_FILE_OFFSET_BITS=64");
         d->sectors = (uint64_t)st.st_size / SECTOR;
 
     if (read_at(d, 0, d->mbr, SECTOR)) return -1;
@@ -225,30 +235,19 @@ static int load(struct disk *d) {
                         " sectors; refusing\n", d->hdr.backup_lba, d->sectors);
         return -1;
     }
-    if (d->sectors > AUSTIN_MAX_SECTORS) {
-        fprintf(stderr, "E: %" PRIu64 " sectors is larger than any austin eMMC; refusing\n",
-                d->sectors);
-        return -1;
-    }
     return 0;
 }
-
-struct fixed_part {
-    const char *name;
-    uint64_t first, last;
-};
 
 /*
  * p1-p10 as the factory table has them. Only used when the defines above are
  * filled in; with AUSTIN_P1_FIRST == 0 the check is skipped and the tool trusts
  * the p11 three-way split below (status output shows the real numbers).
  */
-static const struct fixed_part kFixed[10] = {
-    {"KB", 2048, 4095},          {"DKB", 4096, 6143},         {"EXPDB", 6144, 41727},
-    {"UBOOT", 41728, 43775},     {"boot", 43776, 76543},      {"recovery", 76544, 109311},
-    {"MISC", 109312, 110335},    {"LOGO", 110336, 117503},    {"TEE1", 117504, 127743},
-    {"TEE2", 127744, 137983},
+static const char *const kFixedNames[10] = {
+    "KB", "DKB", "EXPDB", "UBOOT", "boot", "recovery", "MISC", "LOGO", "TEE1", "TEE2",
 };
+/* the factory tables put p1 at this LBA (1 MiB in); the sizes may differ */
+#define AUSTIN_FIRST_PART_LBA 2048ull
 #define SYSTEM_START 137984ull
 
 /*
@@ -256,27 +255,47 @@ static const struct fixed_part kFixed[10] = {
  * of an austin revision may differ from the defines above, and refusing to
  * recognise the table is worse than reporting the numbers and letting the
  * caller compare them. The layout is decided by:
- *   - stock:  p11 system, p12 cache, p13 userdata, p14 empty or smaller than
- *             AUSTIN_TREBLE_VENDOR (i.e. not the vendor this tool created)
- *   - treble: p14 "vendor" directly after a system partition of
- *             AUSTIN_TREBLE_SYSTEM and followed by cache and userdata
+ *   - stock:  p11 system, p12 cache, p13 userdata, p14 empty, the three of
+ *             them contiguous and userdata running to the last usable sector.
+ *             Their sizes are *not* compared against STOCK_*: a factory austin
+ *             whose split differs is still the stock layout, and "status"
+ *             prints the real numbers.
+ *   - treble: p14 "vendor" with the exact sizes this tree writes.
  */
 static enum layout classify(const struct disk *d, int verbose) {
     char n1[40], n2[40], n3[40], n4[40];
     if (AUSTIN_CHECK_FIXED_TABLE) {
+        /* p1-p10 carry the preloader data, LK, boot, recovery and the keybox.
+         * Their names and their order are what identify a Fire 7 table; their
+         * sizes are not part of the check, because the factory split of an
+         * austin revision may differ from ford's (which is all this port has
+         * to go on). Requiring contiguity up to p11 still catches a table that
+         * is not this family of devices. */
+        if (d->ent[0].first_lba != AUSTIN_FIRST_PART_LBA) {
+            if (verbose)
+                fprintf(stderr, "E: p1 starts at LBA %" PRIu64 ", expected %" PRIu64 "\n",
+                        (uint64_t)d->ent[0].first_lba, (uint64_t)AUSTIN_FIRST_PART_LBA);
+            return LAYOUT_UNKNOWN;
+        }
         for (unsigned i = 0; i < 10; i++) {
             char name[40];
             entry_name(&d->ent[i], name, sizeof(name));
-            if (strcmp(name, kFixed[i].name) || d->ent[i].first_lba != kFixed[i].first ||
-                d->ent[i].last_lba != kFixed[i].last) {
+            if (strcmp(name, kFixedNames[i])) {
                 if (verbose)
-                    fprintf(stderr, "E: p%u is '%s' %" PRIu64 "-%" PRIu64
-                                    ", expected '%s' %" PRIu64 "-%" PRIu64 "\n",
-                            i + 1, name, (uint64_t)d->ent[i].first_lba,
-                            (uint64_t)d->ent[i].last_lba, kFixed[i].name,
-                            (uint64_t)kFixed[i].first, (uint64_t)kFixed[i].last);
+                    fprintf(stderr, "E: p%u is '%s', expected '%s'\n",
+                            i + 1, name, kFixedNames[i]);
                 return LAYOUT_UNKNOWN;
             }
+            if (i && d->ent[i].first_lba != d->ent[i - 1].last_lba + 1) {
+                if (verbose)
+                    fprintf(stderr, "E: p%u does not start where p%u ends\n", i + 1, i);
+                return LAYOUT_UNKNOWN;
+            }
+        }
+        if (d->ent[10].first_lba != d->ent[9].last_lba + 1) {
+            if (verbose)
+                fprintf(stderr, "E: system does not start where p10 ends\n");
+            return LAYOUT_UNKNOWN;
         }
     }
     const struct gpt_entry *sys = &d->ent[10], *cache = &d->ent[11], *data = &d->ent[12],
@@ -315,8 +334,8 @@ static enum layout classify(const struct disk *d, int verbose) {
                             "or p11-p14 are not a treble layout\n", n4);
         return LAYOUT_UNKNOWN;
     }
-    if (cache->last_lba + 1 != data->first_lba) {
-        if (verbose) fprintf(stderr, "E: cache does not touch userdata\n");
+    if (sys->last_lba + 1 != cache->first_lba || cache->last_lba + 1 != data->first_lba) {
+        if (verbose) fprintf(stderr, "E: system, cache and userdata are not contiguous\n");
         return LAYOUT_UNKNOWN;
     }
     return LAYOUT_STOCK;
@@ -339,8 +358,13 @@ static void print_table(const struct disk *d) {
 static void random_guid(uint8_t g[16]) {
     int fd = open("/dev/urandom", O_RDONLY);
     if (fd < 0 || read(fd, g, 16) != 16) {
-        /* fall back to something unique enough for a partition GUID */
-        uint64_t t = (uint64_t)time(NULL) ^ ((uint64_t)getpid() << 32);
+        /* No /dev/urandom (unlikely in recovery). A GUID only has to be unique
+         * on this disk, so a counter is enough; time() is not used because a
+         * tablet that boots off the RTC or has not been synced can start at the
+         * epoch, which would make two runs collide. */
+        static uint64_t counter;
+        uint64_t t = ++counter ^ ((uint64_t)getpid() << 32) ^
+                     ((uint64_t)getuid() << 16) ^ (uint64_t)(uintptr_t)g;
         memcpy(g, &t, 8);
         memcpy(g + 8, &t, 8);
     }
@@ -355,14 +379,69 @@ static void random_guid(uint8_t g[16]) {
  * Userdata keeps its current start when it gives enough room, otherwise it
  * starts after the new cache. Returns 0 on success.
  */
+/*
+ * Sizes of the stock split this unit arrived with, remembered when the tool
+ * rewrites a stock table (see save_stock_split). Going back to stock uses these
+ * when they fit, so a unit whose factory split is not the STOCK_* default gets
+ * its own sizes back instead of ford's.
+ */
+static uint64_t g_stock_system, g_stock_cache;
+
+#define STOCK_SPLIT_NAME "austin_stock_split"
+/* /tmp dies with the recovery reboot; the backup directory usually survives */
+#define STOCK_SPLIT_TMP "/tmp/" STOCK_SPLIT_NAME
+
+static const char *g_backup_dir;
+
+static void split_path(char *buf, size_t len, const char *dir) {
+    snprintf(buf, len, "%s/%s", dir, STOCK_SPLIT_NAME);
+}
+
+static void save_stock_split(const struct gpt_entry *sys, const struct gpt_entry *cache) {
+    g_stock_system = sys->last_lba - sys->first_lba + 1;
+    g_stock_cache = cache->last_lba - cache->first_lba + 1;
+    char path[512];
+    const char *dirs[2] = {g_backup_dir, "/tmp"};
+    for (int i = 0; i < 2; i++) {
+        if (!dirs[i]) continue;
+        split_path(path, sizeof(path), dirs[i]);
+        FILE *f = fopen(path, "w");
+        if (!f) continue;
+        fprintf(f, "%" PRIu64 " %" PRIu64 "\n", (uint64_t)g_stock_system,
+                (uint64_t)g_stock_cache);
+        fclose(f);
+    }
+}
+
+static void load_stock_split(void) {
+    g_stock_system = AUSTIN_STOCK_SYSTEM;
+    g_stock_cache = AUSTIN_STOCK_CACHE;
+    char path[512];
+    const char *dirs[2] = {g_backup_dir, "/tmp"};
+    for (int i = 0; i < 2; i++) {
+        if (!dirs[i]) continue;
+        split_path(path, sizeof(path), dirs[i]);
+        FILE *f = fopen(path, "r");
+        if (!f) continue;
+        uint64_t a, b;
+        int got = fscanf(f, "%" SCNu64 " %" SCNu64, &a, &b);
+        fclose(f);
+        if (got == 2 && a && b) {
+            g_stock_system = a;
+            g_stock_cache = b;
+            return;
+        }
+    }
+}
+
 static int build_layout(struct disk *d, enum layout target) {
     struct gpt_entry *sys = &d->ent[10], *cache = &d->ent[11], *data = &d->ent[12],
                      *vnd = &d->ent[13];
     uint64_t start = sys->first_lba;
     uint64_t last_usable = d->hdr.last_usable;
-    uint64_t system = target == LAYOUT_TREBLE ? AUSTIN_TREBLE_SYSTEM : AUSTIN_STOCK_SYSTEM;
+    uint64_t system = target == LAYOUT_TREBLE ? AUSTIN_TREBLE_SYSTEM : g_stock_system;
     uint64_t vendor = target == LAYOUT_TREBLE ? AUSTIN_TREBLE_VENDOR : 0;
-    uint64_t cache_size = target == LAYOUT_TREBLE ? AUSTIN_TREBLE_CACHE : AUSTIN_STOCK_CACHE;
+    uint64_t cache_size = target == LAYOUT_TREBLE ? AUSTIN_TREBLE_CACHE : g_stock_cache;
 
     uint64_t vendor_start = start + system;
     uint64_t cache_start = vendor_start + vendor;
@@ -523,6 +602,8 @@ int main(int argc, char **argv) {
         return 2;
     }
 
+    g_backup_dir = backup_dir;
+
     struct disk d = {.path = path};
     d.fd = open(path, dry_run ? O_RDONLY : O_RDWR);
     if (d.fd < 0) {
@@ -542,6 +623,9 @@ int main(int argc, char **argv) {
         printf("already %s, nothing to do\n", layout_name(target));
         return 0;
     }
+
+    load_stock_split();
+    if (cur == LAYOUT_STOCK) save_stock_split(&d.ent[10], &d.ent[11]);
 
     struct disk new_tab = d;
     if (build_layout(&new_tab, target)) return 2;

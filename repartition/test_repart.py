@@ -216,10 +216,33 @@ def test_main(tool):
     os.makedirs(bdir)
     r = run(tool, path, "--backup", bdir, "treble")
     check(r.returncode == 0, "treble with --backup")
-    bfiles = os.listdir(bdir)
-    check(len(bfiles) == 1, "one backup file written")
+    bfiles = [f for f in os.listdir(bdir) if f.startswith("austin-gpt-")]
+    check(len(bfiles) == 1, "one GPT backup written")
+    split = os.path.join(bdir, "austin_stock_split")
+    check(os.path.exists(split), "the factory system/cache split is saved next to it")
     bcontent = open(os.path.join(bdir, bfiles[0]), "rb").read(34 * SECTOR)
     check(bcontent == old, "backup holds the pre-change table")
+
+    print("a factory split that is not ford's is still recognised and kept")
+    custom = os.path.join(d, "custom.img")
+    # e.g. a system partition of 1500 MiB and a 300 MiB cache
+    make_disk(custom, 14848, stock_system_mb=1500, stock_cache_mb=300)
+    parts, _ = read_gpt(custom)
+    own_sys = parts["system"][1] - parts["system"][0] + 1
+    own_cache = parts["cache"][1] - parts["cache"][0] + 1
+    r = run(tool, custom, "status")
+    check(r.returncode == 0 and "layout: stock" in r.stdout, "a 1500/300 stock table is recognised")
+    r = run(tool, custom, "treble")
+    check(r.returncode == 0, "converts it to treble")
+    parts, _ = read_gpt(custom)
+    check(parts["system"][1] - parts["system"][0] + 1 == 2048 * MIB, "treble system is 2048 MiB")
+    r = run(tool, custom, "stock")
+    check(r.returncode == 0, "converts back")
+    parts, _ = read_gpt(custom)
+    check(parts["system"][1] - parts["system"][0] + 1 == own_sys,
+          "system is back to its own factory size (1500 MiB)")
+    check(parts["cache"][1] - parts["cache"][0] + 1 == own_cache,
+          "cache is back to its own factory size (300 MiB)")
 
     print("\nall repartition tests passed")
 

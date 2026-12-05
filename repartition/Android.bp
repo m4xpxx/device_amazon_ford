@@ -10,6 +10,9 @@ cc_binary {
     srcs: ["austin_repart.c"],
     static_executable: true,
     cflags: [
+        // off_t must be 64 bit: the target is 32-bit ARM and the disk is
+        // larger than 4 GiB. austin_repart.c has a _Static_assert for it.
+        "-D_FILE_OFFSET_BITS=64",
         "-Wall",
         "-Wextra",
         "-Werror",
