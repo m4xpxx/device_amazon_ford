@@ -397,20 +397,71 @@ static void split_path(char *buf, size_t len, const char *dir) {
     snprintf(buf, len, "%s/%s", dir, STOCK_SPLIT_NAME);
 }
 
-static void save_stock_split(const struct gpt_entry *sys, const struct gpt_entry *cache) {
+/*
+ * mkdir -p, good enough for the backup path the user names: TWRP's /tmp and a
+ * microSD mount point already exist, but a directory the user typed (or an
+ * sdcard1 subdirectory) usually does not, and fopen() would then fail with a
+ * message that reads like the tool refused to make a backup.
+ */
+static int mkdir_p(const char *dir) {
+    char tmp[512];
+    size_t len = strlen(dir);
+    if (len == 0 || len >= sizeof(tmp)) return -1;
+    memcpy(tmp, dir, len + 1);
+    if (tmp[len - 1] == '/') tmp[len - 1] = '\0';
+    for (char *p = tmp + 1; *p; p++) {
+        if (*p != '/') continue;
+        *p = '\0';
+        if (mkdir(tmp, 0755) && errno != EEXIST) return -1;
+        *p = '/';
+    }
+    if (mkdir(tmp, 0755) && errno != EEXIST) return -1;
+    return 0;
+}
+
+static int save_stock_split(const struct gpt_entry *sys, const struct gpt_entry *cache) {
     g_stock_system = sys->last_lba - sys->first_lba + 1;
     g_stock_cache = cache->last_lba - cache->first_lba + 1;
     char path[512];
-    const char *dirs[2] = {g_backup_dir, "/tmp"};
-    for (int i = 0; i < 2; i++) {
-        if (!dirs[i]) continue;
-        split_path(path, sizeof(path), dirs[i]);
+    /*
+     * The split has to outlive the reboot that flashing forces, so the backup
+     * directory is tried first and a failure there is reported: falling back to
+     * /tmp alone would look successful and then lose the numbers, and "back to
+     * stock" would write ford's 1200/250 instead of this device's own sizes.
+     */
+    int durable = 0;
+    if (g_backup_dir) {
+        split_path(path, sizeof(path), g_backup_dir);
         FILE *f = fopen(path, "w");
-        if (!f) continue;
+        if (f) {
+            fprintf(f, "%" PRIu64 " %" PRIu64 "\n", (uint64_t)g_stock_system,
+                    (uint64_t)g_stock_cache);
+            durable = !fclose(f);
+            if (!durable)
+                fprintf(stderr, "W: %s is short; the factory split may not survive a reboot\n",
+                        path);
+        } else {
+            fprintf(stderr,
+                    "W: cannot save the factory split to %s: %s. Passing --backup\n"
+                    "   to a writable directory (the microSD card) keeps it across\n"
+                    "   the reboot that flashing forces; without it \"stock\" falls\n"
+                    "   back to %" PRIu64 "/%" PRIu64 " MiB.\n",
+                    path, strerror(errno),
+                    (uint64_t)(AUSTIN_STOCK_SYSTEM / MIB_SEC),
+                    (uint64_t)(AUSTIN_STOCK_CACHE / MIB_SEC));
+        }
+    }
+    split_path(path, sizeof(path), "/tmp");
+    FILE *f = fopen(path, "w");
+    if (f) {
         fprintf(f, "%" PRIu64 " %" PRIu64 "\n", (uint64_t)g_stock_system,
                 (uint64_t)g_stock_cache);
         fclose(f);
     }
+    if (g_backup_dir && durable)
+        printf("saved factory split (%" PRIu64 "/%" PRIu64 " MiB) to the backup directory\n",
+               (uint64_t)(g_stock_system / MIB_SEC), (uint64_t)(g_stock_cache / MIB_SEC));
+    return durable;
 }
 
 static void load_stock_split(void) {
@@ -603,6 +654,11 @@ int main(int argc, char **argv) {
     }
 
     g_backup_dir = backup_dir;
+    if (backup_dir && mkdir_p(backup_dir)) {
+        fprintf(stderr, "E: cannot create backup directory %s: %s\n",
+                backup_dir, strerror(errno));
+        return 2;
+    }
 
     struct disk d = {.path = path};
     d.fd = open(path, dry_run ? O_RDONLY : O_RDWR);
@@ -625,7 +681,7 @@ int main(int argc, char **argv) {
     }
 
     load_stock_split();
-    if (cur == LAYOUT_STOCK) save_stock_split(&d.ent[10], &d.ent[11]);
+    if (cur == LAYOUT_STOCK) (void)save_stock_split(&d.ent[10], &d.ent[11]);
 
     struct disk new_tab = d;
     if (build_layout(&new_tab, target)) return 2;

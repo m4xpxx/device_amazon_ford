@@ -127,8 +127,9 @@ patches the boot image on every flash).
 TWRP adds the header the unlocked bootloader needs.
 
 LineageOS 18.1 needs a `/vendor` partition, which austin doesn't have from the
-factory: Fire OS keeps the whole system image in the 1200 MiB `system`
-partition, and 1200 MiB is too small for an Android 11 system image anyway.
+factory: Fire OS keeps the whole system image in the `system` partition, and
+that partition is too small for an Android 11 system image anyway (1200 MiB on
+the units seen so far).
 
 `repartition/` in this repository has austin's version of ford's repartition
 tool. It turns the stock table
@@ -151,6 +152,13 @@ moves. `austin_repart status` prints the real table; the tool refuses any disk
 whose p1-p10 are not the known Fire 7 table, refuses to leave userdata below
 1 GiB, and verifies the new table (including the backup copy) before it exits.
 
+The stock/treble decision looks at the **names** and the **shape** of p11-p14
+(a contiguous `system`/`cache`/`userdata` with `userdata` running to the last
+usable sector is the stock layout), not at the exact factory sizes. A unit whose
+factory split is not 1200/250 is recognised, converted and — after the reboot
+that flashing forces — converted back to its own numbers, which the tool saves
+next to the GPT backup as `austin_stock_split` in the `--backup` directory.
+
 ### Building the flashable zips
 
 ```bash
@@ -164,6 +172,69 @@ That writes `austin-repartition-treble-<date>.zip` and
 `austin-repartition-stock-<date>.zip` into `out/target/product/austin/`.
 `mkzips.sh` refuses a binary that `file` does not call a statically linked ARM
 executable, because TWRP has no dynamic loader set up for a custom binary.
+
+### Running the tool on the device
+
+The zips above are the normal path — you do not need to handle the binary
+yourself unless you want to inspect the table or drive it by hand. In that case
+it still has to be a **static ARM** executable: TWRP on austin has no dynamic
+loader set up for a custom binary, so a dynamically linked one fails with
+"no such file or directory" even though the file is there and executable.
+
+The simplest route without a full LineageOS checkout:
+
+```bash
+# from this directory
+arm-linux-gnueabihf-gcc -O2 -static -D_FILE_OFFSET_BITS=64 \
+    -o austin_repart_arm repartition/austin_repart.c
+```
+
+Any static ARM cross compiler works — Debian/Ubuntu's
+`gcc-arm-linux-gnueabihf`, the NDK's
+`armv7a-linux-androideabi21-clang -static`, or Zig, which needs no install:
+
+```bash
+python3 -m venv /tmp/zig
+/tmp/zig/bin/pip install ziglang
+/tmp/zig/bin/python-zig cc -target arm-linux-musleabihf -mcpu=arm1176jzf_s \
+    -Os -static -D_FILE_OFFSET_BITS=64 \
+    -o austin_repart_arm repartition/austin_repart.c
+```
+
+Note the command is `python-zig`, not `zig` — the wheel installs a wrapper
+under that name. `arm-linux-musleabihf` is the target that matters: the
+`androeabi` and `gnueabihf` targets either have no libc for Zig or require
+dynamic linking, and both fail on a tool that has to be static.
+
+Then confirm it really is static before copying it across, because this is the
+failure that wastes an afternoon:
+
+```bash
+readelf -l austin_repart_arm | grep -c INTERP    # must print 0
+```
+
+`mkzips.sh` does the same check with `file` and refuses anything else.
+
+Push it and run it from TWRP's shell (TWRP's `adb` works while recovery is
+running), or copy it to the microSD card and run it from there:
+
+```bash
+adb push austin_repart_arm /sbin/austin_repart
+adb shell chmod 755 /sbin/austin_repart
+adb shell /sbin/austin_repart status               # read-only, safe
+adb shell /sbin/austin_repart --dry-run treble     # prints the new table only
+```
+
+Points worth knowing:
+
+- The device node is `/dev/block/mmcblk0` on austin; `--device` defaults to it,
+  so no argument is needed on the device (pass `--device` only when working on
+  an image file).
+- `--backup DIR` writes the old GPT *and* the factory split there. Put it on the
+  microSD card, not `/tmp`: recovery reboots wipe `/tmp`, and that is exactly
+  the file `stock` needs afterwards to restore the device's own sizes.
+- `/sbin` lives in the ramdisk and disappears on reboot, which is what you want
+  for a one-off inspection.
 
 ### Flashing
 

@@ -244,6 +244,28 @@ def test_main(tool):
     check(parts["cache"][1] - parts["cache"][0] + 1 == own_cache,
           "cache is back to its own factory size (300 MiB)")
 
+    # Flashing a repartition zip forces a reboot, which wipes /tmp. The split
+    # therefore has to live in the --backup directory, or "stock" silently
+    # writes ford's 1200/250 instead of this device's numbers.
+    print("the factory split survives the reboot that flashing forces")
+    survived = os.path.join(d, "survived.img")
+    make_disk(survived, 14848, stock_system_mb=1500, stock_cache_mb=300)
+    bkdir = os.path.join(d, "sdcard1", "austin-backup")   # does not exist yet
+    r = run(tool, survived, "--backup", bkdir, "treble")
+    check(r.returncode == 0, "treble with a backup directory that has to be created")
+    split_file = os.path.join(bkdir, "austin_stock_split")
+    check(os.path.exists(split_file), "the factory split is written to the backup directory")
+    for tmp in ("/tmp/austin_stock_split",):
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+    r = run(tool, survived, "--backup", bkdir, "stock")
+    check(r.returncode == 0, "returns to stock after /tmp was wiped")
+    parts, _ = read_gpt(survived)
+    check(parts["system"][1] - parts["system"][0] + 1 == own_sys,
+          "system is 1500 MiB again, from the split on the card")
+    check(parts["cache"][1] - parts["cache"][0] + 1 == own_cache,
+          "cache is 300 MiB again, from the split on the card")
+
     print("\nall repartition tests passed")
 
 
