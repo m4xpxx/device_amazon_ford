@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+  <remote name="github" fetch="https://github.com/" />
+
+  <!-- This device tree: it carries the austin-only blobs itself
+       (device/amazon/austin/proprietary), because repo does not allow a
+       second project inside another project's path. -->
+  <project path="device/amazon/austin" name="m4xpxx/device_amazon_ford" remote="github" revision="lineage-18.1" />
+
+  <!-- Shared MT8127 trees, used unmodified by both Fire 7 generations. -->
+  <project path="device/amazon/mt8127-common" name="Yanny57/device_amazon_mt8127-common" remote="github" revision="lineage-18.1" />
+  <project path="kernel/amazon/mt8127-common" name="Yanny57/kernel_amazon_mt8127-common" remote="github" revision="lineage-18.1" />
+  <project path="vendor/amazon/mt8127-common" name="Yanny57/vendor_amazon_mt8127-common" remote="github" revision="lineage-18.1" />
+
+  <!-- MT8127 kernel must be built with GCC 4.8 (4.9 kernels reset early in boot) -->
+  <project path="prebuilts/gcc/linux-x86/arm/arm-eabi-4.8" name="platform/prebuilts/gcc/linux-x86/arm/arm-eabi-4.8" groups="pdk,linux,arm" clone-depth="1" remote="aosp" revision="26e93f6af47f7bd3a9beb5c102a5f45e19bfa38a" upstream="master" />
+
+  <!-- Mali-450 is OpenGL ES 2.0 only. Chromium 146+ refuses ES 2 on Android (no GPU
+       compositing, blank hardware video), so stay on the last WebView that allows it. -->
+  <remove-project name="LineageOS/android_external_chromium-webview_prebuilt_arm" />
+  <project path="external/chromium-webview/prebuilt/arm" name="LineageOS/android_external_chromium-webview_prebuilt_arm" groups="pdk" revision="f547731aef7f92fed845d822d9fec66ddad04cd3" upstream="main" />
+</manifest>

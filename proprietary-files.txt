@@ -1,16 +1,39 @@
+# austin-only blobs, copied into device/amazon/austin/proprietary/.
+#
+# Everything else the Fire 7 needs comes from the shared MT8127 vendor tree
+# (vendor/amazon/mt8127-common, Yanny57/vendor_amazon_mt8127-common), which
+# already carries the austin-gated libMtkOmxVenc and libdpframework.
+#
+# Source: the Fire OS 5.1.1 dump of an austin (7th gen, KFAUWI),
+#   el-vertedero/amazon_austin_dump
+#   austin-user-5.1.1-LVY48F-55.6.5.9_user_659664620-release-keys
+# The files are byte-identical to that dump. extract-files.sh refreshes them
+# when run against an extracted dump or a device on Fire OS.
+
 etc/.tp/thermal.policy.conf
+lib/libasp.so
 lib/libcam.paramsmgr.so
 lib/libcameracustom.so
-vendor/smartvolume/ford/anlg_dock_headset.csv
-vendor/smartvolume/ford/aux_digital.csv
-vendor/smartvolume/ford/bt_a2dp_headphones.csv
-vendor/smartvolume/ford/bt_a2dp_speaker.csv
-vendor/smartvolume/ford/bt_a2dp.csv
-vendor/smartvolume/ford/bt_sco_carkit.csv
-vendor/smartvolume/ford/bt_sco_headset.csv
-vendor/smartvolume/ford/bt_sco.csv
-vendor/smartvolume/ford/default.csv
-vendor/smartvolume/ford/dgtl_dock_headeset.csv
-vendor/smartvolume/ford/speaker.csv
-vendor/smartvolume/ford/wired_headphone.csv
-vendor/smartvolume/ford/wired_headset.csv
+lib/libcjson.so
+vendor/etc/audio-algorithms/AFE.cfg
+vendor/etc/audio-algorithms/coefs_FilterBank.cfg
+vendor/etc/audio-algorithms/EQ_2048.cfg
+vendor/etc/audio-algorithms/MBCL.cfg
+vendor/smartvolume/austin/anlg_dock_headset.csv
+vendor/smartvolume/austin/aux_digital.csv
+vendor/smartvolume/austin/bt_a2dp.csv
+vendor/smartvolume/austin/bt_a2dp_headphones.csv
+vendor/smartvolume/austin/bt_a2dp_speaker.csv
+vendor/smartvolume/austin/bt_sco.csv
+vendor/smartvolume/austin/bt_sco_carkit.csv
+vendor/smartvolume/austin/bt_sco_headset.csv
+vendor/smartvolume/austin/default.csv
+vendor/smartvolume/austin/dgtl_dock_headeset.csv
+vendor/smartvolume/austin/speaker.csv
+vendor/smartvolume/austin/wired_headphone.csv
+vendor/smartvolume/austin/wired_headset.csv
+
+# thermal.policy.conf is austin's own policy (lower trip points, cpuhotplug,
+# charger throttling), not ford's. Both install to /vendor/odm/etc/; device.mk
+# inherits austin-vendor.mk before mt8127-common.mk because PRODUCT_COPY_FILES
+# keeps the first entry per destination.

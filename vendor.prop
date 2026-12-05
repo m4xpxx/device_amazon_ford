@@ -39,12 +39,12 @@ ro.sys.usb.bicr=yes
 ro.sys.usb.charging.only=yes
 
 # smartvolume
-ro.smartvolume.config=/vendor/smartvolume/ford/
+ro.smartvolume.config=/vendor/smartvolume/austin/
 ro.config.notification_sound=Verso.ogg
 
-ro.sf.hwrotation=270
-# Q surfaceflinger ignores ro.sf.hwrotation
-ro.surface_flinger.primary_display_orientation=ORIENTATION_270
+# austin's panel is mounted landscape (600x1024, MTK_LCM_PHYSICAL_ROTATION=0),
+# unlike ford's portrait one (270)
+ro.surface_flinger.primary_display_orientation=ORIENTATION_0
 
 # maximum backup size for factory reset whitelist in kB
 ro.recovery.wl.maxstore=524288

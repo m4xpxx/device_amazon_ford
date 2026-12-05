@@ -1,0 +1,21 @@
+// Repartition tool for the Fire 7 (2017, austin).
+//
+// austin_repart is a statically linked ARM binary so TWRP can run it before
+// any partition is mounted; repartition/mkzips.sh picks it up from the product
+// output and turns it into austin-repartition-{treble,stock}-<date>.zip.
+// Install it with `m austin_repart`, not with a product package: the module is
+// deliberately absent from PRODUCT_PACKAGES.
+cc_binary {
+    name: "austin_repart",
+    srcs: ["austin_repart.c"],
+    static_executable: true,
+    cflags: [
+        // off_t must be 64 bit: the target is 32-bit ARM and the disk is
+        // larger than 4 GiB. austin_repart.c has a _Static_assert for it.
+        "-D_FILE_OFFSET_BITS=64",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wno-unused-parameter",
+    ],
+}
