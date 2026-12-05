@@ -181,6 +181,28 @@ it still has to be a **static ARM** executable: TWRP on austin has no dynamic
 loader set up for a custom binary, so a dynamically linked one fails with
 "no such file or directory" even though the file is there and executable.
 
+**A ready-built one is checked in** at `repartition/prebuilt/austin_repart` — a
+50 KB static ELF32 ARM binary (Cortex-A7, EABI5 hard-float, no `PT_INTERP`), built
+from `repartition/austin_repart.c` by `repartition/prebuilt/build.sh`. To use it:
+
+```bash
+adb push repartition/prebuilt/austin_repart /sbin/austin_repart
+adb shell chmod 755 /sbin/austin_repart
+adb shell /sbin/austin_repart status
+```
+
+Rebuild it after changing the source, and rebuild it *before trusting* it if the
+source has moved on — nothing forces the checked-in copy to match:
+
+```bash
+./repartition/prebuilt/build.sh                      # zig, fetched into a venv
+CC=arm-linux-gnueabihf-gcc ./repartition/prebuilt/build.sh
+```
+
+`build.sh` refuses to leave a dynamically linked or non-ARM binary behind, so a
+mistake fails at build time rather than on the device. `mkzips.sh` falls back to
+this prebuilt if `austin_repart` has not been built into `out/` yet.
+
 The simplest route without a full LineageOS checkout:
 
 ```bash
