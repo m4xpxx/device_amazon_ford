@@ -3,11 +3,15 @@
 /dev/block/platform/mtk-msdc.0/by-name/boot     /boot       emmc      defaults        defaults
 /dev/block/platform/mtk-msdc.0/by-name/UBOOT    /UBOOT      emmc      defaults        defaults
 /dev/block/platform/mtk-msdc.0/by-name/TEE1     /TEE1       emmc      defaults        defaults
+/dev/block/platform/mtk-msdc.0/by-name/TEE2     /TEE2       emmc      defaults        defaults
 /dev/block/platform/mtk-msdc.0/by-name/cache    /cache      ext4      defaults        defaults
 /dev/block/platform/mtk-msdc.0/by-name/userdata /data       ext4      defaults        defaults,length=-16385
 /dev/block/platform/mtk-msdc.0/by-name/MISC     /misc       emmc      defaults        defaults
 /dev/block/platform/mtk-msdc.0/by-name/recovery /recovery   emmc      defaults        defaults
+/dev/block/platform/mtk-msdc.0/by-name/LOGO     /logo       emmc      defaults        defaults
+/dev/block/platform/mtk-msdc.0/by-name/EXPDB    /expdb      emmc      defaults        defaults
+/dev/block/platform/mtk-msdc.0/by-name/DKB      /dkb        emmc      defaults        defaults
+/dev/block/platform/mtk-msdc.0/by-name/KB       /kb         emmc      defaults        defaults
 /dev/block/mmcblk0boot0                         /boot0      emmc      defaults        defaults
 /dev/block/platform/mtk-msdc.0/by-name/system   /system     ext4      defaults        defaults
 /dev/block/platform/mtk-msdc.0/by-name/vendor   /vendor     ext4      defaults        defaults
-

@@ -17,13 +17,13 @@
 set -e
 
 VENDOR=amazon
-DEVICE_COMMON=ford
+DEVICE_COMMON=austin
 
 # Load extractutils and do some sanity checks
 MY_DIR="${BASH_SOURCE%/*}"
 if [[ ! -d "$MY_DIR" ]]; then MY_DIR="$PWD"; fi
 
-LINEAGE_ROOT="$MY_DIR"/../../..
+LINEAGE_ROOT="$(realpath "$MY_DIR"/../../..)"
 
 HELPER="$LINEAGE_ROOT"/vendor/cm/build/tools/extract_utils.sh
 if [ ! -f "$HELPER" ]; then

@@ -1,5 +1,5 @@
 PRODUCT_MAKEFILES := \
-    $(LOCAL_DIR)/lineage_ford.mk
+    $(LOCAL_DIR)/lineage_austin.mk
 
 COMMON_LUNCH_CHOICES := \
-    lineage_ford-userdebug
+    lineage_austin-userdebug
